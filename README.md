@@ -13,6 +13,17 @@ npm run app:open   # builds release/ATOMIK.app and opens it
 
 `npm run app` only builds. `release/ATOMIK.app` is a normal Dock app (Swift + WKWebView): the UI is bundled inside it, so no browser or local server is needed. Copy it to `/Applications` if you like.
 
+## Run the Windows app
+
+```bash
+npm install
+npm run app:win    # builds the UI and opens the Electron desktop window
+```
+
+The Windows app talks to the DSPi **directly over USB** (WebUSB on the board's WinUSB vendor interface 2), so DSPi Console is not needed: plugging the board in or out shows up in the status pill at once. Settings → **DSPi Console hub** switches back to the Link hub if you prefer. Close DSPi Console if it is holding the board.
+
+Uses `desktop/electron-main.cjs` (same 1440×1024 stage as the Mac shell). No browser tab; Ctrl+S / Ctrl+, / Ctrl+0 match the Mac shortcuts.
+
 ## Develop in a browser
 
 ```bash

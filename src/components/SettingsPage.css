@@ -137,3 +137,23 @@
   line-height: 1.45;
   color: #ff8d8d;
 }
+
+.settings-transport {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.settings-transport button {
+  flex: 1;
+  height: 36px;
+  border-radius: 18px;
+  font-size: 13px;
+  color: #a5a5a7;
+  background: #2c2c30;
+  border: 1px solid #3b3b3f;
+}
+.settings-transport button.on {
+  color: #fff;
+  border-color: #8a8a8c;
+  background: #3b3b3f;
+}

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { LinkClient, type DeviceInfo } from "../lib/linkClient";
+import { UsbLink, webUsb } from "../lib/usbLink";
 import { encodeEqPacket, encodeMatrixRoute, f32le, readF32, readU16 } from "../lib/binary";
 import { LIMITER_IDX, REQ } from "../lib/opcodes";
 import { defaultBands, type EqBand } from "../lib/peqMath";
@@ -44,9 +45,23 @@ export type ChannelStrip = {
 /** mock = demo data; nodevice = hub reached but no DSPi on it; offline = our DSPi was unplugged. */
 export type ConnState = "mock" | "connecting" | "online" | "nodevice" | "offline" | "error";
 export type Crosspoint = { enabled: boolean; gainDb: number; phase: boolean };
+/** usb = straight to the board (WebUSB); hub = through DSPi Console's Link server. */
+export type Transport = "usb" | "hub";
+type Link = LinkClient | UsbLink;
+
+const IN_DESKTOP_APP = /Electron/i.test(navigator.userAgent);
+const TRANSPORT_KEY = "atomik.transport";
+function initialTransport(): Transport {
+  const saved = localStorage.getItem(TRANSPORT_KEY);
+  if (saved === "usb" && webUsb()) return "usb";
+  if (saved === "hub") return "hub";
+  // The desktop app has no DSPi Console next to it on Windows: talk USB by default.
+  return IN_DESKTOP_APP && webUsb() ? "usb" : "hub";
+}
 
 type DeviceState = {
   mode: ConnState;
+  transport: Transport;
   hubHost: string;
   hubPort: number;
   pin: string;
@@ -65,8 +80,9 @@ type DeviceState = {
   linkOutputs: boolean;
   selectedStripId: string;
   settingsOpen: boolean;
-  client: LinkClient | null;
+  client: Link | null;
 
+  setTransport: (t: Transport) => void;
   setSettingsOpen: (open: boolean) => void;
   selectStrip: (id: string) => void;
   setHub: (host: string, port?: number) => void;
@@ -367,7 +383,7 @@ async function runHydrate() {
 }
 
 /** Take a device for this session: layout, full read-back, meters. */
-async function attach(client: LinkClient, dev: DeviceInfo) {
+async function attach(client: Link, dev: DeviceInfo) {
   const counts = platformCounts(dev);
   const set = useDeviceStore.setState;
   const prev = useDeviceStore.getState();
@@ -397,6 +413,7 @@ function silenceMeters() {
 
 export const useDeviceStore = create<DeviceState>((set, get) => ({
   mode: "mock",
+  transport: initialTransport(),
   hubHost: localStorage.getItem("atomik.hub.host") ?? "127.0.0.1",
   hubPort: Number(localStorage.getItem("atomik.hub.port")) || 11915,
   pin: "",
@@ -410,6 +427,10 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   settingsOpen: false,
   client: null,
 
+  setTransport: (transport) => {
+    localStorage.setItem(TRANSPORT_KEY, transport);
+    set({ transport, error: undefined });
+  },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   selectStrip: (id) => set({ selectedStripId: id }),
   setHub: (host, port) => {
@@ -432,14 +453,17 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
     const auto = opts?.auto ?? false;
     clearTimeout(reconnectTimer);
     get().client?.close();
-    const { hubHost, hubPort, pin } = get();
-    if (!hubHost) {
+    const { hubHost, hubPort, pin, transport } = get();
+    const usb = transport === "usb" && webUsb() != null;
+    if (!usb && !hubHost) {
       set({ mode: "error", error: "Enter the hub address (the Mac running DSPi Console, e.g. 127.0.0.1)." });
       return;
     }
-    set({ mode: "connecting", error: undefined, client: null });
+    // A background probe from demo mode stays quiet: no "CONNECTING…" flicker every few seconds.
+    const quietProbe = auto && !usb && get().mode === "mock";
+    set({ ...(quietProbe ? {} : { mode: "connecting" as const }), error: undefined, client: null });
 
-    const client: LinkClient = new LinkClient({
+    const events: ConstructorParameters<typeof LinkClient>[0] = {
       onPoll: (handle, slot, payload) => {
         const s = get();
         if (handle !== s.handle || s.mode !== "online") return;
@@ -476,16 +500,20 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
         if ((msg.t === "device.added" || msg.t === "device.changed") && dev) {
           const devices = [...s.devices.filter((d) => d.handle !== dev.handle), dev];
           set({ devices });
+          // A device without a state field is online (same rule as device.list).
+          const isOnline = dev.state === undefined || dev.state === "online";
           const ours = s.serial == null || dev.serial === s.serial || s.mode === "nodevice";
-          if (dev.state === "online" && ours && (s.mode === "offline" || s.mode === "nodevice")) void attach(client, dev);
-          else if (dev.state !== "online" && dev.handle === s.handle && s.mode === "online") {
+          if (isOnline && ours && (s.mode === "offline" || s.mode === "nodevice")) {
+            void attach(client, dev).then(() => set({ notice: `${dev.name ?? "DSPi"} connected` }));
+          } else if (!isOnline && dev.handle === s.handle && s.mode === "online") {
             set({ mode: "offline" });
             silenceMeters();
           }
         } else if (msg.t === "device.removed") {
           set({ devices: s.devices.filter((d) => d.handle !== msg.handle) });
-          if (msg.handle === s.handle && s.mode === "online") {
-            set({ mode: "offline" });
+          const handle = typeof msg.handle === "number" ? msg.handle : (msg.device as DeviceInfo | undefined)?.handle;
+          if (handle === s.handle && s.mode === "online") {
+            set({ mode: "offline", notice: "DSPi disconnected" });
             silenceMeters();
           }
         }
@@ -496,11 +524,12 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
         silenceMeters();
         scheduleReconnect();
       },
-    });
+    };
+    const client: Link = usb ? new UsbLink(events) : new LinkClient(events);
 
     set({ client });
     try {
-      const hello = await client.connect(hubHost, hubPort);
+      const hello = await (client instanceof UsbLink ? client.connect() : client.connect(hubHost, hubPort));
       const hubId = ((hello.hub as { id?: string } | undefined)?.id ?? `${hubHost}:${hubPort}`) as string;
       if (hello.auth === "pin") {
         const saved = localStorage.getItem(TOKEN_KEY(hubId));
@@ -546,7 +575,13 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
       const online = devices.filter((d) => d.state === undefined || d.state === "online");
       const dev = online.find((d) => d.serial === want) ?? online[0];
       if (!dev) {
-        set({ mode: "nodevice", handle: null, error: "DSPi Console is running, but no DSPi is plugged in or shared." });
+        set({
+          mode: "nodevice",
+          handle: null,
+          error: usb
+            ? "No DSPi found on USB. Plug it in: ATOMIK connects as soon as it appears."
+            : "DSPi Console is running, but no DSPi is plugged in or shared.",
+        });
         silenceMeters();
         return;
       }
@@ -566,9 +601,15 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
       } else if (auto && (e as { needsPin?: boolean }).needsPin) {
         // DSPi Console is there but wants pairing: open Settings with the instructions.
         set({ mode: "error", client: null, error: msg, settingsOpen: true });
-      } else if (auto) {
-        // Quiet start-up probe failed (no hub yet): stay on the demo device.
-        set({ mode: "mock", client: null, ...(get().serial ? {} : makeMock()) });
+      } else if (auto && !usb) {
+        // Quiet probe failed (no hub yet): stay on the demo device and look again shortly,
+        // so starting DSPi Console later still brings the app online.
+        const wasMock = get().mode === "mock";
+        set({ mode: "mock", client: null, ...(get().serial || wasMock ? {} : makeMock()) });
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          if (get().mode === "mock" && get().client == null) void get().connectLive({ auto: true });
+        }, 5000);
       } else {
         set({ mode: "error", client: null, error: msg });
       }
@@ -722,7 +763,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
 }));
 
 /** Read everything the UI shows back from the device (all GETs, throttled by the client). */
-async function hydrate(client: LinkClient, handle: number) {
+async function hydrate(client: Link, handle: number) {
   const get = (bRequest: number, wValue: number, wLength: number) => client.cmd(handle, { dir: "get", bRequest, wValue, wLength });
   const f32 = async (bRequest: number, wValue: number) => readF32(await get(bRequest, wValue, 4));
   const { strips, numIn, numOut, serial } = useDeviceStore.getState();
