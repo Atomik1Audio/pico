@@ -1,0 +1,139 @@
+.settings-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(18, 18, 20, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.settings-card {
+  box-sizing: border-box;
+  position: absolute;
+  right: 24px;
+  top: 58px;
+  width: 440px;
+  padding: 0 24px 22px;
+  border-radius: 21px;
+  background: #222225;
+  border: 1px solid #353538;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5), 0 0 24px rgba(178, 21, 25, 0.12);
+}
+
+.settings-head {
+  height: 62px;
+  margin: 0 -24px 6px;
+  padding: 0 16px 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 21px 21px 0 0;
+  background: linear-gradient(90deg, #333135 0%, #333336 55%, #303134 100%);
+  font-size: 20px;
+}
+.settings-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  font-size: 22px;
+  line-height: 1;
+  color: #fff;
+  background: #3b3b3f;
+}
+
+.settings-hint {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #a5a5a7;
+}
+
+.settings-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: #fff;
+  flex: 1;
+  min-width: 0;
+}
+.settings-card label.narrow {
+  flex: 0 0 110px;
+}
+.settings-row {
+  display: flex;
+  gap: 12px;
+}
+.settings-card input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid #8a8a8c;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  outline: none;
+}
+.settings-card input::placeholder {
+  font-weight: 400;
+  font-size: 13px;
+  color: #6d6e70;
+}
+.settings-card input:focus {
+  border-color: #307eb5;
+}
+
+.settings-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 22px;
+}
+.settings-actions button {
+  height: 43px;
+  padding: 0 20px;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+}
+.settings-actions .primary {
+  background: #307eb5;
+}
+.settings-actions .primary:disabled {
+  opacity: 0.6;
+}
+.settings-actions .ghost {
+  background: linear-gradient(170deg, #707274 0%, #8b8d90 100%);
+}
+
+.settings-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 300;
+  color: #fff;
+}
+.settings-status .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #00ff93;
+}
+.settings-status .dot.bad {
+  background: #e5484d;
+}
+.settings-status .dot.mock {
+  background: #f5a524;
+}
+.settings-err {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #ff8d8d;
+}

@@ -1,0 +1,262 @@
+/* Section header bar (Equaliser / Compressor) */
+.section-head {
+  position: absolute;
+  left: 661px;
+  width: calc(764px + var(--dx, 0px));
+  height: 42px;
+  border-radius: 21px;
+  background: linear-gradient(90deg, #333135 0%, #333336 55%, #303134 100%);
+}
+.section-title {
+  position: absolute;
+  left: 16px;
+  top: 8px;
+  height: 24px;
+  line-height: 24px;
+  font-family: var(--font-sys);
+  font-size: 19.5px;
+  font-weight: 400;
+  color: #fff;
+  white-space: nowrap;
+}
+.eq-xlabel.middle {
+  transform: translateX(-50%);
+}
+.eq-xlabel.end {
+  transform: translateX(-100%);
+}
+.eq-graph .grid.zero {
+  stroke: #6a6a6e;
+}
+.on-pill {
+  position: absolute;
+  left: calc(636px + var(--dx, 0px));
+  top: 9px;
+  width: 64px;
+  height: 25px;
+  border-radius: 12.5px;
+  background: #767679;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+}
+.on-pill.on.accent {
+  background: #cd322e;
+}
+.on-pill:not(.on) {
+  background: #3b3b3f;
+  color: #8e8e92;
+}
+.on-pill:disabled,
+.reset-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.reset-btn {
+  position: absolute;
+  left: calc(727px + var(--dx, 0px));
+  top: 11px;
+  width: 20px;
+  height: 20px;
+}
+.reset-btn img {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.reset-btn:active img {
+  transform: rotate(-60deg);
+}
+
+/* Graph */
+.eq-graph {
+  position: absolute;
+  overflow: visible;
+  touch-action: none;
+}
+.eq-graph .frame {
+  fill: none;
+  stroke: #c7c7c9;
+  stroke-width: 1;
+}
+.eq-graph .grid {
+  stroke: #434345;
+  stroke-width: 1;
+}
+.eq-graph .grid.dashed {
+  stroke-width: 0.5;
+  stroke-dasharray: 2 2;
+  stroke-dashoffset: 0.5;
+}
+.eq-curve {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.eq-area {
+  fill: rgba(255, 255, 255, 0.06);
+}
+.eq-dot {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.eq-graph:hover .eq-dot,
+.eq-graph.has-curve .eq-dot {
+  opacity: 1;
+}
+.eq-dot {
+  fill: #307eb5;
+  stroke: #fff;
+  stroke-width: 1.5;
+  cursor: default;
+}
+
+.eq-ylabel {
+  position: absolute;
+  transform: translate(-100%, -50%);
+  font-size: 8.1px;
+  font-weight: 400;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
+}
+.eq-xlabel {
+  position: absolute;
+  top: 401.75px;
+  height: 10px;
+  line-height: 10px;
+  font-size: 8.2px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+}
+
+/* Band columns */
+.eq-band-title {
+  position: absolute;
+  top: 432.25px;
+  height: 20px;
+  line-height: 20px;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.field {
+  position: absolute;
+  width: 100px;
+  height: 56px;
+  border: 0.5px solid #f5f5f5;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font-size: 16.3px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  user-select: none;
+}
+.field-key {
+  font-weight: 300;
+}
+.vbox.is-numeric {
+  cursor: default;
+}
+.vbox:focus-visible,
+.eq-select:focus-within {
+  outline: 2px solid #307eb5;
+  outline-offset: 2px;
+}
+.vbox.is-editing {
+  border-color: #307eb5;
+}
+.vbox-input {
+  width: 80%;
+  border: none;
+  outline: none;
+  background: transparent;
+  text-align: center;
+  font: inherit;
+  color: #fff;
+}
+
+/* Type box: Figma placement (text right-aligned before the ▼), both centred vertically. */
+.eq-select {
+  cursor: default;
+  display: block;
+}
+.eq-select-text {
+  position: absolute;
+  right: 40px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 14.2px;
+  font-weight: 600;
+  line-height: 1;
+}
+.eq-select.is-cut .eq-select-text {
+  right: 48px;
+  font-size: 16.5px;
+}
+.eq-tri {
+  position: absolute;
+  left: 71px;
+  top: 50%;
+  width: 10px;
+  height: 11px;
+  transform: translateY(-50%);
+  color: #fff;
+}
+/* Band type list (in-app, scales with the UI). */
+.eq-menu-root {
+  position: absolute;
+  width: 100px;
+  height: 56px;
+  z-index: 15;
+}
+.eq-menu-root > .eq-select {
+  left: 0;
+  top: 0;
+  background: none;
+  padding: 0;
+}
+.eq-select.is-open {
+  border-color: #307eb5;
+}
+.eq-menu {
+  position: absolute;
+  left: 0;
+  top: 60px;
+  min-width: 100%;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border-radius: 6px;
+  background: #2b2b2e;
+  border: 0.5px solid #f5f5f5;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+.eq-menu li {
+  padding: 0 12px;
+  height: 28px;
+  line-height: 28px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #fff;
+  white-space: nowrap;
+  cursor: default;
+}
+.eq-menu li.sel {
+  font-weight: 700;
+}
+.eq-menu li.hi {
+  background: #307eb5;
+}
+.eq-band.is-bypassed .eq-select-text,
+.eq-band.is-bypassed .eq-tri {
+  opacity: 1;
+}

@@ -1,0 +1,127 @@
+/* Montserrat ships with the app (no network needed). */
+@import "@fontsource/montserrat/300.css";
+@import "@fontsource/montserrat/400.css";
+@import "@fontsource/montserrat/500.css";
+@import "@fontsource/montserrat/600.css";
+@import "@fontsource/montserrat/700.css";
+
+:root {
+  --bg: #222225;
+  --font: "Montserrat", system-ui, sans-serif;
+  --font-sys: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: #fff;
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+}
+button:focus-visible {
+  outline: 2px solid #307eb5;
+  outline-offset: 2px;
+}
+
+input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.app-frame {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.app-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1440px;
+  height: 1024px;
+  transform-origin: 0 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* Faint red glow under the top bar and along the right panel's left edge.
+   Colours fitted to the Figma export: bg + α·(255, 34, 57) on top, bg + α·(255, 110, 130) on the side. */
+.right-panel {
+  position: absolute;
+  left: 612px;
+  top: 64px;
+  width: 25px;
+  bottom: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 110, 130, 0) 0%,
+    rgba(255, 110, 130, 0.014) 24%,
+    rgba(255, 110, 130, 0.023) 56%,
+    rgba(255, 110, 130, 0.032) 80%,
+    rgba(255, 110, 130, 0.042) 100%
+  );
+  pointer-events: none;
+}
+.bg-glow-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 64px;
+  height: 32px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 34, 57, 0.05) 0px,
+    rgba(255, 34, 57, 0.041) 6px,
+    rgba(255, 34, 57, 0.032) 9px,
+    rgba(255, 34, 57, 0.023) 12px,
+    rgba(255, 34, 57, 0) 32px
+  );
+  pointer-events: none;
+}
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 12px 22px;
+  border-radius: 21px;
+  background: #333336;
+  border: 1px solid #4a4a4e;
+  font-size: 14px;
+  color: #fff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}

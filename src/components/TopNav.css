@@ -1,0 +1,93 @@
+.top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 64px;
+  z-index: 5;
+}
+
+.top-logo {
+  position: absolute;
+  left: 16px;
+  top: 22px;
+  width: 115px;
+  height: 20px;
+  user-select: none;
+}
+
+.top-btn {
+  position: absolute;
+  top: 0;
+  width: 64.45px;
+  height: 50px;
+  border: 1px solid #212529;
+}
+.top-btn img {
+  position: absolute;
+  left: 18px;
+  top: 12px;
+  width: 26px;
+  height: 26px;
+  opacity: 1;
+  transition: filter 0.12s ease;
+}
+.top-btn:hover img,
+.top-btn.active img {
+  filter: brightness(1.35);
+}
+.top-btn.save {
+  left: calc(1067px + var(--dx, 0px));
+}
+.top-btn.gear {
+  left: calc(1131.5px + var(--dx, 0px));
+}
+.top-btn.gear img {
+  left: 18.5px;
+}
+/* The thin dividers to the right of each button (icon18, "Line 180"). */
+.top-btn::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 11px;
+  width: 1px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.top-status {
+  position: absolute;
+  left: calc(1222px + var(--dx, 0px));
+  top: 12px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  color: #fff;
+}
+.top-dot {
+  position: absolute;
+  left: 4.5px;
+  top: 6.5px;
+  width: 11.5px;
+  height: 11.5px;
+  border-radius: 50%;
+  background: #00ff93;
+}
+.top-status.bad .top-dot {
+  background: #e5484d;
+}
+.top-status.mock .top-dot {
+  background: #f5a524;
+}
+.top-status-text {
+  position: absolute;
+  left: 25px;
+  top: 4px;
+  height: 18px;
+  line-height: 18px;
+  font-family: var(--font-sys);
+  font-size: 14.4px;
+  font-weight: 300;
+  white-space: nowrap;
+  letter-spacing: 0.1px;
+}
