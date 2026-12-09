@@ -6,55 +6,32 @@ import { useStage } from "../lib/stage";
 import { panelName } from "../lib/opcodes";
 import "./CompressorPanel.css";
 
-/** Meter scales printed inside the IN / OUT / GR bars (Figma). */
+/** Meter scales printed inside the IN / OUT / GR bars, evenly spaced from the top of
+ *  each bar to its bottom (stage y). The live level is placed on the same scale. */
 const LEVEL_TICKS: Array<[string, number]> = [
-  ["10", 798],
-  ["5", 822.5],
-  ["0", 847],
-  ["5", 874.5],
-  ["10", 899.5],
-  ["20", 929],
-  ["30", 950.5],
-  ["40", 971.5],
-  ["00", 992],
+  ["10", 802.0],
+  ["5", 825.25],
+  ["0", 848.5],
+  ["5", 871.75],
+  ["10", 895.0],
+  ["20", 918.25],
+  ["30", 941.5],
+  ["40", 964.75],
+  ["50", 988.0],
 ];
 const GR_TICKS: Array<[string, number]> = [
-  ["0", 798.5],
-  ["5", 825.5],
-  ["10", 851],
-  ["20", 880.5],
-  ["30", 901.5],
-  ["40", 923],
+  ["0", 802.0],
+  ["5", 825.25],
+  ["10", 848.5],
+  ["15", 871.75],
+  ["20", 895.0],
+  ["25", 918.25],
+  ["30", 941.5],
+  ["35", 964.75],
+  ["40", 988.0],
 ];
 const METER_TOP = 794;
 const METER_H = 202;
-
-/** dB (+10 … -60 on the printed scale) → px from the meter top. */
-function levelPx(db: number) {
-  const t = LEVEL_TICKS.map(([s, y], i) => [i === 8 ? -60 : (i < 3 ? 1 : -1) * Number(s), y] as [number, number]);
-  if (db >= t[0][0]) return t[0][1] - METER_TOP - 4;
-  for (let i = 1; i < t.length; i++) {
-    if (db >= t[i][0]) {
-      const [d0, y0] = t[i - 1];
-      const [d1, y1] = t[i];
-      return y0 + ((db - d0) / (d1 - d0)) * (y1 - y0) - METER_TOP;
-    }
-  }
-  return METER_H;
-}
-function grPx(grDb: number) {
-  const r = -grDb;
-  if (r <= 0) return 0;
-  const t: Array<[number, number]> = GR_TICKS.map(([s, y]) => [Number(s), y]);
-  for (let i = 1; i < t.length; i++) {
-    if (r <= t[i][0]) {
-      const [d0, y0] = t[i - 1];
-      const [d1, y1] = t[i];
-      return y0 + ((r - d0) / (d1 - d0)) * (y1 - y0) - METER_TOP;
-    }
-  }
-  return METER_H;
-}
 
 export function CompressorPanel() {
   const strip = useDeviceStore((s) => s.strips.find((x) => x.id === s.selectedStripId) ?? s.strips[0]);
@@ -67,9 +44,6 @@ export function CompressorPanel() {
   const hw = strip.kind === "output";
   const uiOnly = "Display only — the DSPi firmware has a brickwall output limiter, not a full compressor";
 
-  // Meters: the strip peak is post-limiter; IN adds the gain reduction back.
-  const outDb = strip.meterDb + 10;
-  const inDb = strip.meterDb - strip.grDb + 10;
 
   return (
     <>
@@ -88,9 +62,9 @@ export function CompressorPanel() {
       <span className="cmp-meter-label" style={{ left: 956 }}>GR</span>
       <span className="cmp-meter-label" style={{ left: 988 }}>OUT</span>
 
-      <LevelMeter left={664} fromTop={levelPx(inDb)} ticks={LEVEL_TICKS} />
-      <LevelMeter left={959} fromTop={0} toBottom={METER_H - grPx(strip.grDb)} ticks={GR_TICKS} gr />
-      <LevelMeter left={994} fromTop={levelPx(outDb)} ticks={LEVEL_TICKS} />
+      <LevelMeter left={664} ticks={LEVEL_TICKS} />
+      <LevelMeter left={959} ticks={GR_TICKS} />
+      <LevelMeter left={994} ticks={LEVEL_TICKS} />
 
       <TransferCurve left={688} thresholdDb={L.thresholdDb} ratio={L.ratio} on={L.enabled} />
 
@@ -175,21 +149,13 @@ function Field(props: {
   );
 }
 
-function LevelMeter(props: {
-  left: number;
-  fromTop: number;
-  toBottom?: number;
-  ticks: Array<[string, number]>;
-  gr?: boolean;
-}) {
-  const top = clamp(props.fromTop, 0, METER_H);
-  const bottom = clamp(props.toBottom ?? 0, 0, METER_H);
+/** A fully coloured scale bar with its numbers (Figma). */
+function LevelMeter(props: { left: number; ticks: Array<[string, number]> }) {
   return (
-    <div className={`cmp-meter ${props.gr ? "gr" : ""}`} style={{ left: props.left }}>
-      <div className="cmp-meter-fill ghost" />
-      <div className="cmp-meter-fill" style={{ clipPath: `inset(${top}px 0 ${bottom}px 0 round 7px 7px 0 0)` }} />
-      {props.ticks.map(([t, y], i) => (
-        <span key={i} style={{ top: y - METER_TOP }}>
+    <div className="cmp-meter" style={{ left: props.left, height: METER_H }}>
+      <div className="cmp-meter-fill" />
+      {props.ticks.map(([t, ty], i) => (
+        <span key={i} style={{ top: ty - METER_TOP }}>
           {t}
         </span>
       ))}

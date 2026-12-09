@@ -34,7 +34,7 @@ export function FilterMenu({ value, text, isCut, label, style, onChange }: Props
   };
   const pick = (v: number) => {
     setOpen(false);
-    if (v !== value) onChange(v);
+    onChange(v); // also when unchanged: choosing a type switches a bypassed band on
   };
 
   return (

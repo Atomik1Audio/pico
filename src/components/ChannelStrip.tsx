@@ -10,7 +10,6 @@ import {
   FADER_TICKS,
   faderDbToY,
   faderYToDb,
-  meterDbfsToY,
 } from "../lib/scales";
 import { capture } from "../lib/pointer";
 import { ValueBox } from "./ValueBox";
@@ -110,7 +109,7 @@ export function ChannelStrip({ strip, left, linked }: Props) {
           </span>
         ))}
       </div>
-      <ChannelMeter dbfs={strip.meterDb} />
+      <ChannelMeter />
       <Fader value={strip.gainDb} onChange={(db) => setGain(strip.id, db)} label={strip.label} />
 
       <button
@@ -180,12 +179,11 @@ function CompThumb({ on, grDb }: { on: boolean; grDb: number }) {
   );
 }
 
-function ChannelMeter({ dbfs }: { dbfs: number }) {
-  const top = meterDbfsToY(dbfs);
+/** The channel's colour scale bar (Figma). */
+function ChannelMeter() {
   return (
     <div className="ch-meter">
-      <div className="ch-meter-fill ghost" />
-      <div className="ch-meter-fill" style={{ clipPath: `inset(${Math.max(0, top - 715)}px 0 0 0 round 6px 6px 0 0)` }} />
+      <div className="ch-meter-fill" />
     </div>
   );
 }

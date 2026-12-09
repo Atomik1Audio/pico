@@ -1,4 +1,4 @@
-import { useMemo, useRef, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type PointerEvent } from "react";
 import { FILTER, FILTER_SHORT, panelName } from "../lib/opcodes";
 import { isFlat, responseDb, UI_BAND_LABELS, UI_BANDS } from "../lib/peqMath";
 import {
@@ -31,7 +31,8 @@ const BAND_LEFT = Array.from({ length: 6 }, (_, i) => 663 + i * 128.8);
 const BAND_TITLE_X = BAND_LEFT.map((x) => x + 50);
 const ROW_TOP = [467, 540.5, 618.5];
 
-const fmtFreq = (f: number) => (f >= 1000 ? String(Math.round(f)) : f >= 100 ? String(Math.round(f)) : f.toFixed(1));
+/** Whole hertz from 100 Hz up; below that one decimal, but only when there is one. */
+const fmtFreq = (f: number) => (f >= 100 || Number.isInteger(Math.round(f * 10) / 10) ? String(Math.round(f)) : f.toFixed(1));
 
 export function EqualiserPanel() {
   const strip = useDeviceStore((s) => s.strips.find((x) => x.id === s.selectedStripId) ?? s.strips[0]);
@@ -55,6 +56,8 @@ export function EqualiserPanel() {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const dragBand = useRef<number | null>(null);
+  /** Band whose value readout is shown (hovered or being dragged). */
+  const [active, setActive] = useState<number | null>(null);
   const hasGain = (t: number) => t === FILTER.Peaking || t === FILTER.LowShelf || t === FILTER.HighShelf;
   const onDotMove = (e: PointerEvent) => {
     const i = dragBand.current;
@@ -98,7 +101,10 @@ export function EqualiserPanel() {
         </span>
       ))}
 
-      <svg ref={svgRef} className={`eq-graph ${curve ? "has-curve" : ""}`} onPointerMove={onDotMove} onPointerUp={() => (dragBand.current = null)} onLostPointerCapture={() => (dragBand.current = null)} style={{ left: rx(G.left), top: G.top }} width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      <svg ref={svgRef} className={`eq-graph ${curve ? "has-curve" : ""}`} onPointerMove={onDotMove} onPointerUp={() => (dragBand.current = null)} onLostPointerCapture={() => {
+          dragBand.current = null;
+          setActive(null);
+        }} style={{ left: rx(G.left), top: G.top }} width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
         <defs>
           <clipPath id="eqClip">
             <rect x="0.75" y="0.75" width={w - 1.5} height={h - 1.5} rx="12" />
@@ -120,26 +126,50 @@ export function EqualiserPanel() {
               <path d={curve} className="eq-curve" />
             </>
           ) : null}
-          {uiBands.map((b, i) =>
-            strip.eqOn && !b.bypass && b.type !== FILTER.Flat && b.freq >= 20 && b.freq <= 20000 ? (
+        </g>
+        <rect x="0.75" y="0.75" width={w - 1.5} height={h - 1.5} rx="12" className="frame" />
+        {/* Handles sit outside the clip so they are never cut off at the edges. Gain bands
+            sit at their own gain (what a vertical drag sets); cut / notch / all-pass bands,
+            which have no gain, sit on the 0 dB line so they are always easy to find. */}
+        {uiBands.map((b, i) => {
+          if (!strip.eqOn || b.bypass || b.type === FILTER.Flat || b.freq < 20 || b.freq > 20000) return null;
+          const cx = gx(eqFreqToX(b.freq));
+          const cy = clamp((hasGain(b.type) ? eqDbToY(b.gainDb) : EQ_ZERO_Y) - G.top, 7, h - 7);
+          return (
+            <g key={i}>
+              <circle className="eq-dot" cx={cx} cy={cy} r={5} />
               <circle
-                key={i}
-                className="eq-dot"
-                cx={gx(eqFreqToX(b.freq))}
-                cy={eqDbToY(responseDb(strip.bands, [b.freq])[0]) - G.top}
-                r={5}
+                className="eq-dot-hit"
+                cx={cx}
+                cy={cy}
+                r={11}
+                onPointerEnter={() => setActive(i)}
+                onPointerLeave={() => dragBand.current === null && setActive(null)}
                 onPointerDown={(e) => {
                   if (e.currentTarget.ownerSVGElement) capture(e.currentTarget.ownerSVGElement, e.pointerId);
                   dragBand.current = i;
+                  setActive(i);
                 }}
                 onWheel={(e) => onDotWheel(i, e.deltaY)}
               >
-                <title>{`${UI_BAND_LABELS[i]}: ${fmtFreq(b.freq)} Hz${hasGain(b.type) ? `, ${b.gainDb > 0 ? "+" : ""}${b.gainDb.toFixed(1)} dB — drag to move, scroll for gain` : " — drag to move"}`}</title>
+                <title>{`${UI_BAND_LABELS[i]} — drag to move${hasGain(b.type) ? ", scroll for gain" : ""}`}</title>
               </circle>
-            ) : null,
-          )}
-        </g>
-        <rect x="0.75" y="0.75" width={w - 1.5} height={h - 1.5} rx="12" className="frame" />
+            </g>
+          );
+        })}
+        {active !== null && uiBands[active] && strip.eqOn ? (() => {
+          const b = uiBands[active];
+          const cx = gx(eqFreqToX(b.freq));
+          const cy = clamp((hasGain(b.type) ? eqDbToY(b.gainDb) : EQ_ZERO_Y) - G.top, 7, h - 7);
+          const text = `${UI_BAND_LABELS[active]}  ${fmtFreq(b.freq)} Hz${hasGain(b.type) ? `  ${b.gainDb > 0 ? "+" : ""}${b.gainDb.toFixed(1)} dB` : ""}`;
+          const above = cy > 24;
+          const anchor = cx > w - 90 ? "end" : cx < 90 ? "start" : "middle";
+          return (
+            <text className="eq-readout" x={cx} y={above ? cy - 12 : cy + 20} textAnchor={anchor}>
+              {text}
+            </text>
+          );
+        })() : null}
       </svg>
 
       {EQ_X_LABELS.map(([t, x, anchor]) => (
@@ -163,7 +193,8 @@ export function EqualiserPanel() {
               isCut={isCut}
               label={`${UI_BAND_LABELS[i]} filter type`}
               style={{ left, top: ROW_TOP[0] }}
-              onChange={(v) => setBand(strip.id, i, { type: v })}
+              // A placeholder Q (Figma's 0.13) spans ~8 octaves; a new type starts at Q 0.707.
+              onChange={(v) => setBand(strip.id, i, band.Q < 0.3 ? { type: v, Q: 0.707 } : { type: v })}
             />
             <ValueBox
               className="field"

@@ -206,7 +206,6 @@
   top: 700px;
   width: 28px;
   height: 215px;
-  background: #232529;
   border-radius: 6px 6px 0 0;
 }
 .ch-meter-fill {
@@ -215,7 +214,7 @@
   right: 0;
   top: 15px;
   bottom: 0;
-  border-radius: 6px 6px 0 0;
+  border-radius: 6px;
   background: linear-gradient(
     180deg,
     #ff0005 0%,
@@ -227,8 +226,8 @@
     #2d6a95 67.5%,
     #2c5b7e 71.5%,
     #27435a 83.5%,
-    #263643 91.5%,
-    #222429 100%
+    #25425c 91.5%,
+    #223a52 100%
   );
 }
 
@@ -275,7 +274,3 @@
   background: #b21519;
 }
 
-/* The full colour scale, dimmed, under the live level. */
-.ch-meter-fill.ghost {
-  opacity: 0.75;
-}

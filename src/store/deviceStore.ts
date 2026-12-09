@@ -110,7 +110,7 @@ const DEFAULT_LIMITER: Limiter = {
   knee: "soft",
 };
 
-/** Fader bottom ("00") is silence; the firmware takes any finite dB, so send -120. */
+/** Fader bottom (-50) is silence; the firmware takes any finite dB, so send -120. */
 const SILENT_DB = -120;
 const MUTED_PREAMP_DB = -120;
 
@@ -165,7 +165,7 @@ function makeMock(): Pick<DeviceState, "strips" | "matrix" | "numIn" | "numOut" 
       // Out L is the selected strip and its panels show EQ and compressor ON in Figma.
       eqOn: !off || s.id === "output-0",
       limiter: { ...DEFAULT_LIMITER, enabled: !off || s.id === "output-0", thresholdDb: 0, releaseMs: 200 },
-      meterDb: -0.7,
+      meterDb: -12, // a typical programme level, so the demo level markers sit mid-scale
       grDb: -3.7,
     };
   });

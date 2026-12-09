@@ -14,15 +14,13 @@
   top: 794px;
   width: 14px;
   height: 202px;
+  border-radius: 7px;
 }
-/* The full colour scale, dimmed, under the live level: the bar always reads as filled. */
-.cmp-meter-fill.ghost {
-  opacity: 0.75;
-}
+/* The full colour scale. */
 .cmp-meter-fill {
   position: absolute;
   inset: 0;
-  border-radius: 7px 7px 0 0;
+  border-radius: 7px;
   background: linear-gradient(
     180deg,
     #ff0006 0%,
@@ -36,8 +34,8 @@
     #2b5b7f 69.5%,
     #284c67 77.5%,
     #263d4f 85.5%,
-    #232c36 93.5%,
-    #222225 100%
+    #25425c 93.5%,
+    #223a52 100%
   );
 }
 .cmp-meter span {

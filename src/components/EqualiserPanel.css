@@ -98,15 +98,22 @@
 .eq-area {
   fill: rgba(255, 255, 255, 0.06);
 }
-.eq-dot {
-  opacity: 0;
-  transition: opacity 0.15s ease;
+.eq-dot-hit {
+  fill: transparent;
+  cursor: default;
 }
-.eq-graph:hover .eq-dot,
-.eq-graph.has-curve .eq-dot {
-  opacity: 1;
+.eq-readout {
+  font-family: var(--font);
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: #222225;
+  stroke-width: 3px;
+  pointer-events: none;
 }
 .eq-dot {
+  pointer-events: none;
   fill: #307eb5;
   stroke: #fff;
   stroke-width: 1.5;

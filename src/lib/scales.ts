@@ -3,7 +3,7 @@
  * All y values are stage coordinates.
  */
 
-/** Fader / channel-meter scale: [dB, y]. "00" is the bottom stop (-∞, shown as -60). */
+/** Fader / channel-meter scale: [dB, y]. The bottom stop is -50 dB and silences the channel. */
 export const FADER_TICKS: Array<[number, number]> = [
   [10, 711.5],
   [5, 736.5],
@@ -13,10 +13,10 @@ export const FADER_TICKS: Array<[number, number]> = [
   [-20, 846.5],
   [-30, 869.5],
   [-40, 890],
-  [-60, 910.5],
+  [-50, 910.5],
 ];
-export const FADER_LABELS = ["10", "5", "0", "5", "10", "20", "30", "40", "00"];
-export const FADER_MIN_DB = -60;
+export const FADER_LABELS = ["10", "5", "0", "5", "10", "20", "30", "40", "50"];
+export const FADER_MIN_DB = -50;
 export const FADER_MAX_DB = 10;
 
 function interp(table: Array<[number, number]>, x: number, from: 0 | 1, to: 0 | 1): number {
