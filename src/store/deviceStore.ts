@@ -2,9 +2,10 @@ import { create } from "zustand";
 import { LinkClient, type DeviceInfo } from "../lib/linkClient";
 import { UsbLink, webUsb } from "../lib/usbLink";
 import { encodeEqPacket, encodeMatrixRoute, f32le, readF32, readU16 } from "../lib/binary";
-import { LIMITER_IDX, REQ } from "../lib/opcodes";
+import { LIMITER_IDX, PIN_STATUS, REQ } from "../lib/opcodes";
 import { defaultBands, type EqBand } from "../lib/peqMath";
 import { FADER_MIN_DB } from "../lib/scales";
+import { SOUND_MODES, SOUND_MODE_KEY, savedSoundMode, setWindowsOutput, type SoundMode } from "../lib/soundModes";
 
 export type StripKind = "input" | "output";
 
@@ -49,6 +50,42 @@ export type Crosspoint = { enabled: boolean; gainDb: number; phase: boolean };
 export type Transport = "usb" | "hub";
 type Link = LinkClient | UsbLink;
 
+/** The board's physical audio IO (DSPi Console: Hardware → Outputs, I2S, Master Clock).
+ *  Optional fields are undefined when the firmware does not have that feature. */
+export type IoConfig = {
+  /** Per output pair (slot n drives outputs 2n, 2n+1): 0 = S/PDIF, 1 = I2S. */
+  slotTypes: number[];
+  /** Data GPIO per output pin index: the slots, then the PDM sub. */
+  outPins: number[];
+  /** Master / unified I2S bit clock; LRCLK is always BCK + 1. */
+  bckPin: number;
+  mckEnabled: boolean;
+  mckPin: number;
+  mckMult: 128 | 256;
+  /** 0 master, 1 slave (external clock). */
+  clockMode?: number;
+  slave?: { state: number; lockCount: number; lossCount: number; detectedHz: number; measuredHz: number };
+  /** 0 unified, 1 split (own BCK pair for slave mode). */
+  clockPinMode?: number;
+  slaveBckPin?: number;
+  /** I2S input: channel count, stereo pairs this board has, data GPIO per pair. */
+  i2sIn?: { channels: number; maxPairs: number; rxPins: number[] };
+  /** Live pipeline rate and the stored I2S master rate, Hz. */
+  rate?: { currentHz: number; selectedHz: number };
+  /** 0 USB, 1 S/PDIF, 2 I2S, 3 ADAT, 4-6 S/PDIF 2-4. */
+  inputSource?: number;
+  /** Per device output: a disabled output sends silence even though its meter moves. */
+  outEnabled?: boolean[];
+};
+
+/** Primitive writes the IO page composes; both throw with the board's reason. */
+export type IoOps = {
+  /** IN-style setter returning a PIN_CONFIG_* status byte. */
+  setIn: (bRequest: number, wValue: number) => Promise<void>;
+  /** OUT setter with a payload. */
+  setOut: (bRequest: number, payload: Uint8Array, wValue?: number) => Promise<void>;
+};
+
 const IN_DESKTOP_APP = /Electron/i.test(navigator.userAgent);
 const TRANSPORT_KEY = "atomik.transport";
 function initialTransport(): Transport {
@@ -81,7 +118,20 @@ type DeviceState = {
   selectedStripId: string;
   settingsOpen: boolean;
   client: Link | null;
+  /** null = not read yet, or firmware without output-type control. */
+  io: IoConfig | null;
+  ioBusy: boolean;
 
+  /** Applies IO writes one batch at a time, then reads the board back. */
+  /** `apply` is the change as it should look once the board has taken it: shown at once,
+   *  then the board is re-read until it reports the same (some settings apply deferred). */
+  runIo: (label: string, work: (ops: IoOps) => Promise<void>, apply?: (io: IoConfig) => IoConfig) => Promise<void>;
+  refreshIo: () => Promise<void>;
+  saveIoConfig: () => Promise<void>;
+  /** Settings → Sound source: the last setup chosen (re-applied on every connect). */
+  soundMode: SoundMode | null;
+  /** Sets the DSPi (and the Windows output, unless `boardOnly`) up for one source. */
+  applySoundMode: (mode: SoundMode, opts?: { boardOnly?: boolean }) => Promise<void>;
   setTransport: (t: Transport) => void;
   setSettingsOpen: (open: boolean) => void;
   selectStrip: (id: string) => void;
@@ -396,7 +446,16 @@ async function attach(client: Link, dev: DeviceInfo) {
   });
   localStorage.setItem(SERIAL_KEY, dev.serial);
   set({ mode: "online", error: undefined });
+  platformId = dev.platform ?? 0;
+  // The DSPi forgets the sound-source setup at power-off: put the chosen one back.
+  const chosen = savedSoundMode();
+  if (chosen) await applySoundModeToBoard(chosen, `Sound source: ${SOUND_MODES[chosen].label} (re-applied)`);
   await runHydrate();
+  const io = await readIo(client, dev.handle, counts.numOut, platformId);
+  set({ io });
+  // Out L / Out R switched off on the board is a silent failure: say so.
+  if (io?.outEnabled && (!io.outEnabled[0] || !io.outEnabled[1]))
+    set({ notice: "Out L / Out R are disabled on the DSPi — turn them on in Settings → Outputs" });
 
   const statusLen = (counts.numIn + counts.numOut) * 2 + 7;
   await client
@@ -405,6 +464,173 @@ async function attach(client: Link, dev: DeviceInfo) {
       { slot: 1, bRequest: REQ.LIMITER, wValue: LIMITER_IDX.meter, wLength: counts.numOut * 2, hz: 15 },
     ])
     .catch((e) => set({ notice: `Meters unavailable: ${e instanceof Error ? e.message : e}` }));
+}
+
+/** Reads the whole audio-IO setup. Returns null when the firmware has no output-type
+ *  control; each newer feature is probed separately and left undefined if absent. */
+async function readIo(client: Link, handle: number, numOut: number, platform: number): Promise<IoConfig | null> {
+  const raw = (bRequest: number, wValue: number, wLength: number) => client.cmd(handle, { dir: "get", bRequest, wValue, wLength });
+  const byte = async (bRequest: number, wValue = 0) => (await raw(bRequest, wValue, 1))[0] ?? 0;
+  const opt = async <T,>(f: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await f();
+    } catch {
+      return undefined;
+    }
+  };
+  const slots = Math.max(1, Math.floor((numOut - 1) / 2)); // the last output is the PDM sub
+  try {
+    const slotTypes: number[] = [];
+    for (let i = 0; i < slots; i++) slotTypes.push(await byte(REQ.GET_OUTPUT_TYPE, i));
+    const outPins: number[] = [];
+    for (let i = 0; i <= slots; i++) outPins.push(await byte(REQ.GET_OUTPUT_PIN, i));
+    const io: IoConfig = {
+      slotTypes,
+      outPins,
+      bckPin: await byte(REQ.GET_I2S_BCK_PIN, 0),
+      mckEnabled: (await byte(REQ.GET_MCK_ENABLE)) !== 0,
+      mckPin: await byte(REQ.GET_MCK_PIN),
+      mckMult: (await byte(REQ.GET_MCK_MULT)) === 1 ? 256 : 128,
+    };
+
+    io.clockMode = await opt(() => byte(REQ.GET_I2S_CLOCK_MODE));
+    if (io.clockMode !== undefined) io.slave = await opt(() => readSlave(client, handle));
+    io.clockPinMode = await opt(() => byte(REQ.GET_I2S_CLOCK_PIN_MODE));
+    if (io.clockPinMode !== undefined) io.slaveBckPin = await opt(() => byte(REQ.GET_I2S_BCK_PIN, 1));
+
+    const channels = await opt(() => byte(REQ.GET_I2S_IN_CHANNELS));
+    if (channels !== undefined) {
+      const maxPairs = platform === 1 ? 4 : 1;
+      const rxPins: number[] = [];
+      for (let p = 0; p < maxPairs; p++) rxPins.push((await opt(() => byte(REQ.GET_I2S_RX_PIN, p))) ?? 0);
+      io.i2sIn = { channels: Math.max(2, channels), maxPairs, rxPins };
+    }
+    io.rate = await opt(async () => {
+      const r = await raw(REQ.GET_INPUT_RATE, 0, 8);
+      if (r.length < 8) throw new Error("short");
+      const dv = new DataView(r.buffer, r.byteOffset, r.byteLength);
+      return { currentHz: dv.getUint32(0, true), selectedHz: dv.getUint32(4, true) };
+    });
+    io.inputSource = await opt(() => byte(REQ.GET_INPUT_SOURCE));
+    io.outEnabled = await opt(async () => {
+      const en: boolean[] = [];
+      for (let o = 0; o < numOut; o++) en.push((await byte(REQ.GET_OUTPUT_ENABLE, o)) !== 0);
+      return en;
+    });
+    return io;
+  } catch {
+    return null;
+  }
+}
+
+async function readSlave(client: Link, handle: number): Promise<NonNullable<IoConfig["slave"]>> {
+  const r = await client.cmd(handle, { dir: "get", bRequest: REQ.GET_I2S_SLAVE_STATUS, wLength: 16 });
+  if (r.length < 12) throw new Error("short");
+  const dv = new DataView(r.buffer, r.byteOffset, r.byteLength);
+  return { state: r[0], lockCount: r[2], lossCount: r[3], detectedHz: dv.getUint32(4, true), measuredHz: dv.getUint32(8, true) };
+}
+
+/** Re-reads just the slave-clock lock status (polled while the I2S page shows slave mode). */
+export async function refreshSlaveStatus() {
+  const l = live();
+  const io = useDeviceStore.getState().io;
+  if (!l || !io || io.clockMode === undefined) return;
+  const slave = await readSlave(l.client, l.handle).catch(() => undefined);
+  const cur = useDeviceStore.getState().io;
+  if (slave && cur) useDeviceStore.setState({ io: { ...cur, slave } });
+}
+
+let platformId = 0;
+
+async function refreshIo() {
+  const l = live();
+  if (!l) return;
+  const io = await readIo(l.client, l.handle, useDeviceStore.getState().numOut, platformId);
+  useDeviceStore.setState({ io });
+}
+
+const ioOps: IoOps = {
+  setIn: async (bRequest, wValue) => {
+    const l = live();
+    if (!l) throw new Error("no DSPi connected");
+    const r = await l.client.cmd(l.handle, { dir: "get", bRequest, wValue, wLength: 1 });
+    const status = r[0] ?? 0xff;
+    if (status !== 0) throw new Error(PIN_STATUS[status] ?? `status ${status}`);
+  },
+  setOut: async (bRequest, payload, wValue = 0) => {
+    const l = live();
+    if (!l) throw new Error("no DSPi connected");
+    await l.client.cmd(l.handle, { dir: "set", bRequest, wValue, wIndex: 2, payload });
+  },
+};
+
+/** Fields compared when waiting for a change to land (slave status keeps moving). */
+const ioKey = (io: IoConfig) => JSON.stringify({ ...io, slave: undefined, rate: io.rate?.selectedHz });
+
+/** Runs IO changes one batch at a time, then reads the real state back from the board. */
+async function ioChange(label: string, work: (ops: IoOps) => Promise<void>, apply?: (io: IoConfig) => IoConfig) {
+  const set = useDeviceStore.setState;
+  const get = useDeviceStore.getState;
+  if (get().ioBusy) return;
+  const before = get().io;
+  // Show the choice straight away instead of waiting for the board.
+  set({ ioBusy: true, ...(apply && before ? { io: apply(before) } : {}) });
+  let ok = false;
+  try {
+    await work(ioOps);
+    ok = true;
+  } catch (e) {
+    set({ notice: `Not applied: ${e instanceof Error ? e.message : e}` });
+  }
+  try {
+    const l = live();
+    if (l) {
+      // Output type, clock mode and similar switch a moment after the board accepts
+      // them: keep reading until the board reports the change (up to ~2 s).
+      let io = await readIo(l.client, l.handle, get().numOut, platformId);
+      for (let i = 0; ok && apply && io && ioKey(apply(io)) !== ioKey(io) && i < 12; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        io = await readIo(l.client, l.handle, get().numOut, platformId);
+      }
+      set({ io });
+      if (ok) set({ notice: apply && io && ioKey(apply(io)) !== ioKey(io) ? `${label} — the board has not confirmed it yet` : label });
+    }
+  } finally {
+    set({ ioBusy: false });
+  }
+}
+
+/** Writes one sound-source recipe to the DSPi: input, I2S clocking, levels, routing. */
+function applySoundModeToBoard(mode: SoundMode, label: string) {
+  const r = SOUND_MODES[mode];
+  return ioChange(label, async (ops) => {
+    const l = live();
+    if (!l) throw new Error("no DSPi connected");
+    const byte = async (bRequest: number, wValue = 0) =>
+      (await l.client.cmd(l.handle, { dir: "get", bRequest, wValue, wLength: 1 }))[0];
+    if (r.i2s) {
+      // Pico drives BCK / LRCK / MCK; the ADC's data comes in on one GPIO.
+      if ((await byte(REQ.GET_I2S_RX_PIN, 0)) !== r.i2s.dataGpio) await ops.setIn(REQ.SET_I2S_RX_PIN, r.i2s.dataGpio);
+      if ((await byte(REQ.GET_I2S_CLOCK_MODE)) !== 0) await ops.setOut(REQ.SET_I2S_CLOCK_MODE, new Uint8Array([0]));
+      const rate = new Uint8Array(4);
+      new DataView(rate.buffer).setUint32(0, r.i2s.rateHz, true);
+      await ops.setOut(REQ.SET_INPUT_RATE, rate);
+    }
+    await ops.setOut(REQ.SET_INPUT_SOURCE, new Uint8Array([r.inputSource]));
+    await ops.setOut(REQ.SET_MASTER_VOLUME, f32le(r.masterDb));
+    for (const ch of [0, 1]) await ops.setOut(REQ.SET_PREAMP_CH, f32le(r.preampDb[ch]), ch);
+    for (const o of [0, 1]) await ops.setOut(REQ.SET_OUTPUT_GAIN, f32le(r.outGainDb[o]), o);
+    const { matrix } = useDeviceStore.getState();
+    const route = (input: number, output: number, enabled: boolean) =>
+      ops.setOut(
+        REQ.SET_MATRIX_ROUTE,
+        encodeMatrixRoute({ input, output, enabled: enabled ? 1 : 0, phaseInvert: matrix[xpKey(input, output)]?.phase ? 1 : 0, gainDb: 0 }),
+      );
+    await route(0, 0, true);
+    await route(1, 1, true);
+    await route(0, 1, r.leftToBoth);
+    await route(1, 0, false);
+  });
 }
 
 function silenceMeters() {
@@ -426,6 +652,50 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
   selectedStripId: "output-0",
   settingsOpen: false,
   client: null,
+  io: null,
+  ioBusy: false,
+
+  runIo: (label, work, apply) => ioChange(label, work, apply),
+  refreshIo: () => refreshIo(),
+
+  saveIoConfig: () =>
+    ioChange("IO setup saved on the DSPi (kept after power-off)", async () => {
+      const l = live();
+      if (!l) throw new Error("no DSPi connected");
+      // In "with preset" mode the board reloads the IO setup from the preset at power-up
+      // and ignores this save (with no preset saved it falls back to S/PDIF). Keep the
+      // IO setup on its own so what is saved here is what comes back.
+      const mode = await l.client.cmd(l.handle, { dir: "get", bRequest: REQ.GET_OUTPUT_CONFIG_MODE, wLength: 1 }).catch(() => null);
+      if (mode && mode[0] === 1)
+        await l.client.cmd(l.handle, { dir: "set", bRequest: REQ.SET_OUTPUT_CONFIG_MODE, wIndex: 2, payload: new Uint8Array([0]) });
+      const r = await l.client.cmd(l.handle, { dir: "get", bRequest: REQ.SAVE_OUTPUT_CONFIG, wLength: 1 });
+      const code = r[0] ?? 0;
+      if (code !== 0) throw new Error(["", "invalid slot", "slot empty", "CRC error", "flash write failed"][code] ?? `error ${code}`);
+    }),
+
+  soundMode: savedSoundMode(),
+  applySoundMode: async (mode, opts) => {
+    const r = SOUND_MODES[mode];
+    localStorage.setItem(SOUND_MODE_KEY, mode);
+    set({ soundMode: mode });
+    let windowsNote = "";
+    if (!opts?.boardOnly) {
+      try {
+        const name = await setWindowsOutput(r);
+        if (name) windowsNote = ` · Windows plays to ${name}`;
+      } catch (e) {
+        windowsNote = ` · Windows output not changed: ${e instanceof Error ? e.message : e} — pick ${r.windowsOutputName} in the taskbar sound menu`;
+      }
+    }
+    if (!live()) {
+      set({ notice: `Sound source set to ${r.label}${windowsNote} — the DSPi will be set up when it connects` });
+      return;
+    }
+    await applySoundModeToBoard(mode, `Sound source: ${r.label}`);
+    await runHydrate(); // gains, preamps and routing changed: show them
+    const n = get().notice;
+    if (n?.startsWith("Sound source")) set({ notice: n + windowsNote });
+  },
 
   setTransport: (transport) => {
     localStorage.setItem(TRANSPORT_KEY, transport);
@@ -446,7 +716,7 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
     clearTimeout(reconnectTimer);
     localStorage.removeItem(AUTO_KEY);
     get().client?.close();
-    set({ mode: "mock", client: null, handle: null, serial: null, devices: [], error: undefined, ...makeMock(), selectedStripId: "output-0" });
+    set({ mode: "mock", client: null, handle: null, serial: null, devices: [], io: null, error: undefined, ...makeMock(), selectedStripId: "output-0" });
   },
 
   connectLive: async (opts) => {
@@ -578,6 +848,8 @@ export const useDeviceStore = create<DeviceState>((set, get) => ({
         set({
           mode: "nodevice",
           handle: null,
+          // Never show demo values as if they were the board's.
+          ...(get().serial == null ? { strips: makeStrips(get().numOut), matrix: {} } : {}),
           error: usb
             ? "No DSPi found on USB. Plug it in: ATOMIK connects as soon as it appears."
             : "DSPi Console is running, but no DSPi is plugged in or shared.",

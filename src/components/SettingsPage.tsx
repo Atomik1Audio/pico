@@ -1,8 +1,21 @@
 import { useDeviceStore } from "../store/deviceStore";
 import { requestDspi, webUsb } from "../lib/usbLink";
+import { useState } from "react";
+import { HardwareSettings, type HwTab } from "./I2sSettings";
+import { SoundSource } from "./SoundSource";
 import "./SettingsPage.css";
 
+type Tab = "source" | "link" | HwTab;
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "source", label: "Sound source" },
+  { id: "link", label: "Connection" },
+  { id: "i2s", label: "I2S" },
+  { id: "mck", label: "Master Clock" },
+  { id: "outputs", label: "Outputs" },
+];
+
 export function SettingsPage() {
+  const [tab, setTab] = useState<Tab>("source");
   const mode = useDeviceStore((s) => s.mode);
   const transport = useDeviceStore((s) => s.transport);
   const setTransport = useDeviceStore((s) => s.setTransport);
@@ -50,12 +63,26 @@ export function SettingsPage() {
         }}
       >
         <div className="settings-head">
-          <span>Settings / Device Link</span>
+          <span>Settings</span>
           <button type="button" className="settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close">
             ×
           </button>
         </div>
 
+        <div className="settings-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "source" ? (
+          <SoundSource />
+        ) : tab !== "link" ? (
+          <HardwareSettings tab={tab} />
+        ) : (
+          <>
         {usbAvailable ? (
           <div className="settings-transport" role="radiogroup" aria-label="Connection">
             <button type="button" className={transport === "usb" ? "on" : ""} onClick={() => setTransport("usb")}>
@@ -122,6 +149,8 @@ export function SettingsPage() {
             : null}
         </div>
         {error ? <p className="settings-err">{error}</p> : null}
+          </>
+        )}
       </form>
     </div>
   );

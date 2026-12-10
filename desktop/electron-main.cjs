@@ -1,7 +1,8 @@
 // ATOMIK — Windows desktop shell (Electron) for the bundled web UI.
 // Mirrors desktop/main.swift: fixed Figma stage proportions, no browser chrome.
 
-const { app, BrowserWindow, Menu, shell, globalShortcut, session } = require("electron");
+const { app, BrowserWindow, Menu, shell, globalShortcut, session, ipcMain } = require("electron");
+const { execFile } = require("child_process");
 const path = require("path");
 const fs = require("fs");
 
@@ -28,6 +29,29 @@ function allowDspiUsb() {
     event.preventDefault();
     const dev = details.deviceList.find(isDspi);
     callback(dev ? dev.deviceId : undefined);
+  });
+}
+
+// Settings → Sound source: switch the Windows default playback device (USB → DSPi,
+// I2S → Scarlett) so the PC plays into the right box.
+function allowWindowsOutputSwitch() {
+  ipcMain.handle("atomik:set-windows-output", (_event, pattern) => {
+    if (process.platform !== "win32") return { ok: false, error: "only on Windows" };
+    if (typeof pattern !== "string" || pattern.length > 200) return { ok: false, error: "bad device pattern" };
+    const script = app.isPackaged
+      ? path.join(process.resourcesPath, "set-output.ps1")
+      : path.join(__dirname, "set-output.ps1");
+    return new Promise((resolve) => {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Pattern", pattern],
+        { windowsHide: true, timeout: 20000 },
+        (err, stdout, stderr) => {
+          if (err) resolve({ ok: false, error: (stderr || err.message).trim() });
+          else resolve({ ok: true, name: stdout.trim() });
+        },
+      );
+    });
   });
 }
 
@@ -76,6 +100,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
 
@@ -203,6 +228,7 @@ function buildMenu() {
 
 app.whenReady().then(() => {
   allowDspiUsb();
+  allowWindowsOutputSwitch();
   buildMenu();
   createWindow();
 
