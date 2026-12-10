@@ -3,13 +3,16 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "main": "desktop/electron-main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "app": "zsh desktop/build-mac.sh",
-    "app:open": "zsh desktop/build-mac.sh && open release/ATOMIK.app"
+    "app:open": "zsh desktop/build-mac.sh && open release/ATOMIK.app",
+    "app:win": "node desktop/ensure-electron.cjs && npm run build && electron .",
+    "app:win:open": "npm run app:win"
   },
   "dependencies": {
     "@fontsource/montserrat": "^5.3.1",
@@ -22,6 +25,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^39.8.10",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"

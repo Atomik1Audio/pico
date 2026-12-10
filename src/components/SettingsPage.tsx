@@ -1,8 +1,25 @@
 import { useDeviceStore } from "../store/deviceStore";
+import { requestDspi, webUsb } from "../lib/usbLink";
+import { useState } from "react";
+import { HardwareSettings, type HwTab } from "./I2sSettings";
+import { SoundSource } from "./SoundSource";
 import "./SettingsPage.css";
 
+type Tab = "source" | "link" | HwTab;
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: "source", label: "Sound source" },
+  { id: "link", label: "Connection" },
+  { id: "i2s", label: "I2S" },
+  { id: "mck", label: "Master Clock" },
+  { id: "outputs", label: "Outputs" },
+];
+
 export function SettingsPage() {
+  const [tab, setTab] = useState<Tab>("source");
   const mode = useDeviceStore((s) => s.mode);
+  const transport = useDeviceStore((s) => s.transport);
+  const setTransport = useDeviceStore((s) => s.setTransport);
+  const usbAvailable = webUsb() != null;
   const hubHost = useDeviceStore((s) => s.hubHost);
   const hubPort = useDeviceStore((s) => s.hubPort);
   const pin = useDeviceStore((s) => s.pin);
@@ -24,7 +41,9 @@ export function SettingsPage() {
         : mode === "mock"
           ? "Demo device (not connected)"
           : mode === "nodevice"
-            ? "Hub connected · no DSPi"
+            ? transport === "usb"
+              ? "Waiting for a DSPi on USB"
+              : "Hub connected · no DSPi"
             : mode === "offline"
               ? "DSPi offline"
               : "Not connected";
@@ -36,16 +55,52 @@ export function SettingsPage() {
         onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
-          void connectLive();
+          void (async () => {
+            // In a browser the page must be granted the board once (needs this click).
+            if (transport === "usb" && !/Electron/i.test(navigator.userAgent)) await requestDspi();
+            await connectLive();
+          })();
         }}
       >
         <div className="settings-head">
-          <span>Settings / Device Link</span>
+          <span>Settings</span>
           <button type="button" className="settings-close" onClick={() => setSettingsOpen(false)} aria-label="Close">
             ×
           </button>
         </div>
 
+        <div className="settings-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "source" ? (
+          <SoundSource />
+        ) : tab !== "link" ? (
+          <HardwareSettings tab={tab} />
+        ) : (
+          <>
+        {usbAvailable ? (
+          <div className="settings-transport" role="radiogroup" aria-label="Connection">
+            <button type="button" className={transport === "usb" ? "on" : ""} onClick={() => setTransport("usb")}>
+              USB (direct)
+            </button>
+            <button type="button" className={transport === "hub" ? "on" : ""} onClick={() => setTransport("hub")}>
+              DSPi Console hub
+            </button>
+          </div>
+        ) : null}
+
+        {transport === "usb" && usbAvailable ? (
+          <p className="settings-hint">
+            ATOMIK talks to the DSPi over its USB cable, no other software needed. Plugging it in or out is picked up
+            automatically. Close DSPi Console first if it is holding the board.
+          </p>
+        ) : (
+          <>
         <p className="settings-hint">
           ATOMIK talks to your DSPi through DSPi Console. In Console, turn on Link sharing (Networking) and click
           “Allow new client” to get a PIN. After the first pairing ATOMIK remembers this hub.
@@ -74,6 +129,8 @@ export function SettingsPage() {
             onChange={(e) => setPin(e.target.value.trim())}
           />
         </label>
+          </>
+        )}
 
         <div className="settings-actions">
           <button type="submit" className="primary" disabled={mode === "connecting"}>
@@ -92,6 +149,8 @@ export function SettingsPage() {
             : null}
         </div>
         {error ? <p className="settings-err">{error}</p> : null}
+          </>
+        )}
       </form>
     </div>
   );
